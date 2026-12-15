@@ -43,3 +43,15 @@ jq -e 'has("ACKRC") | not' "$home/missing.json" >/dev/null
 printf '[env]\n_.xdg = { tools = true, exclude = ["bad;name"] }\n' > "$home/mise.toml"
 if isolated "$mise" env --json 2>"$home/error"; then exit 1; fi
 grep -q 'Invalid XDG exclusion' "$home/error"
+
+# Missing tools are normal during bootstrap. An installed tool that fails
+# must fail activation rather than silently dropping the XDG defaults.
+bin="$home/bin"
+mkdir "$bin"
+ln -s /usr/bin/false "$bin/xdg-shinobi"
+printf '[env]\n_.xdg = { tools = true }\n' > "$home/mise.toml"
+if isolated "$mise" env --json >"$home/failed.json" 2>"$home/error"; then
+    echo "Expected activation to fail when the exporter fails" >&2
+    exit 1
+fi
+grep -qi 'command failed' "$home/error"
