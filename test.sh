@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+plugin=$(CDPATH= cd -P -- "$(dirname "$0")" && pwd)
+mise=$(command -v mise)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+xdg-shinobi --export-env --format mise > "$tmp/static.toml"
+xdg-shinobi --export-env --format json > "$tmp/catalog.json"
+home=$(cd -P "$tmp" && pwd -P)
+isolated() (
+    cd "$home"
+    env -i HOME="$home" PATH=/usr/bin:/bin MISE_AUTO_INSTALL=false MISE_OFFLINE=true \
+        MISE_TRUSTED_CONFIG_PATHS="$home" MISE_DATA_DIR="$home/mise-data" "$@"
+)
+isolated "$mise" plugins link xdg "$plugin"
+compare() {
+    cp "$home/static.toml" "$home/mise.toml"
+    isolated "$@" "$mise" env --json > "$home/expected.json"
+    printf '[env]\n_.xdg = {}\n' > "$home/mise.toml"
+    isolated "$@" "$mise" env --json > "$home/actual.json"
+
+    jq -en --slurpfile catalog "$home/catalog.json" --slurpfile expected "$home/expected.json" --slurpfile actual "$home/actual.json" '
+        ($catalog[0] | keys) as $keys
+        | if ($keys | length) > 0 and ($keys - ($expected[0] | keys)) == [] and $actual == $expected
+          then "Matched \($keys | length) XDG variables"
+          else error("Environment mismatch") end'
+
+    printf '[env]\n_.xdg = { exclude = ["GOPATH", "CARGO_HOME"] }\n' > "$home/mise.toml"
+    isolated "$@" "$mise" env --json > "$home/limited.json"
+
+    jq -e --slurpfile expected "$home/expected.json" '. == ($expected[0] | del(.GOPATH, .CARGO_HOME))' "$home/limited.json" >/dev/null
+
+}
+compare
+compare XDG_CONFIG_HOME="$home/custom config" XDG_CACHE_HOME="$home/custom cache" \
+    XDG_DATA_HOME="$home/custom data" XDG_STATE_HOME="$home/custom state"

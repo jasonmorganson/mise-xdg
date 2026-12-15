@@ -1,0 +1,24 @@
+local catalog = {
+@CATALOG@
+}
+
+function PLUGIN:MiseEnv(ctx)
+    local excluded = {}
+    for _, name in ipairs(ctx.options.exclude or {}) do
+        excluded[name] = true
+    end
+    local home = assert(os.getenv("HOME"), "HOME required")
+    local roots = { CONFIG = "/.config", CACHE = "/.cache", DATA = "/.local/share", STATE = "/.local/state" }
+    if RUNTIME.osType == "Darwin" or RUNTIME.osType == "darwin" then roots.CACHE = "/Library/Caches" end
+    for key, fallback in pairs(roots) do
+        local value = os.getenv("XDG_" .. key .. "_HOME")
+        roots[key] = (value and value ~= "" and value or home .. fallback):gsub("/+$", "")
+    end
+    local env = {}
+    for name, entry in pairs(catalog) do
+        if not excluded[name] then
+            table.insert(env, { key = name, value = roots[entry[1]] .. entry[2] })
+        end
+    end
+    return { env = env, cacheable = false }
+end
